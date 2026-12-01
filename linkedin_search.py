@@ -27,14 +27,17 @@ Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3, 4, 5] });
 window.chrome = { runtime: {} };
 """
 
-# `/jobs/search/` renders the classic list: every card is an <li> carrying
-# data-occludable-job-id, but only the ones near the viewport are hydrated,
-# so each must be scrolled into view before its contents exist.
+# `/jobs/search/` used to render the classic list; LinkedIn now redirects to
+# `/jobs/search-results/` (SDUI), where cards are role="button" divs with no
+# stable ids. They're identifiable by the "Dismiss <title> job" button inside.
+# The classic <li data-occludable-job-id> selectors stay for accounts still on
+# the old page.
 JOB_LIST_ITEM_SELECTORS = [
     "li[data-occludable-job-id]",
     "li.scaffold-layout__list-item",
     "div.job-card-container",
     "div[data-job-id]",
+    'div[role="button"]:has(button[aria-label^="Dismiss "][aria-label$=" job"])',
 ]
 
 JOB_LIST_CONTAINER_SELECTORS = [
@@ -54,11 +57,13 @@ JOB_TITLE_SELECTORS = [
     ".jobs-unified-top-card__job-title",
     "h1.t-24",
     "h1",
+    'a[href*="/jobs/view/"]',
 ]
 
 JOB_COMPANY_SELECTORS = [
     ".job-details-jobs-unified-top-card__company-name",
     ".jobs-unified-top-card__company-name",
+    'a[href*="/company/"]',
 ]
 
 
@@ -100,8 +105,9 @@ def text_of(page, selectors):
 def find_easy_apply_button(page):
     """The details panel uses hashed class names, so match the button by role/name."""
     candidates = [
-        page.get_by_role("button", name=re.compile(r"Easy Apply", re.I)),
+        page.get_by_role("button", name=re.compile(r"^Easy Apply", re.I)),
         page.locator("button.jobs-apply-button"),
+        page.locator('button[aria-label^="Easy Apply"]'),
         page.locator('button:has-text("Easy Apply")'),
     ]
     for locs in candidates:
@@ -135,18 +141,17 @@ def click_easy_apply(page, timeout=20000):
 
 
 def search_url(keywords, config):
-    """Build a classic /jobs/search/ URL.
+    """Build a /jobs/search-results/ URL.
 
-    This matters: the global search bar routes to /jobs/search-results/, LinkedIn's
-    server-driven-UI page whose cards are hashed `componentkey` divs with no job id
-    and no anchor. /jobs/search/ still serves the classic, automatable DOM.
+    LinkedIn redirects /jobs/search/ here now anyway; the SDUI card layout is
+    handled via the role="button" selectors in JOB_LIST_ITEM_SELECTORS.
     """
     params = {"keywords": keywords, "f_AL": "true"}
     if config.get("past_24_hours", True):
         params["f_TPR"] = "r86400"
     if config.get("location"):
         params["location"] = config["location"]
-    return "https://www.linkedin.com/jobs/search/?" + urllib.parse.urlencode(params)
+    return "https://www.linkedin.com/jobs/search-results/?" + urllib.parse.urlencode(params)
 
 
 def open_jobs_search(page, keywords, config):
@@ -158,18 +163,46 @@ def open_jobs_search(page, keywords, config):
     except Exception:
         pass
     page.wait_for_timeout(config.get("page_load_wait_ms", 3000))
-
-    if "/jobs/search-results/" in page.url:
-        print("LinkedIn redirected to the SDUI results page; forcing the classic list.")
-        page.goto(url)
-        page.wait_for_timeout(config.get("page_load_wait_ms", 3000))
-
     print(f"Jobs URL: {page.url}")
+
+
+# Finds the scrollable ancestor of the first job card, so the results list can
+# be paged through even though its container classes are hashed.
+SCROLL_LIST_JS = r"""
+(dir) => {
+  const marker = document.querySelector(
+    'div[role="button"] button[aria-label^="Dismiss "], li[data-occludable-job-id]'
+  );
+  let n = marker;
+  while (n && n !== document.documentElement && !(n.scrollHeight > n.clientHeight + 100)) {
+    n = n.parentElement;
+  }
+  if (!n || n === document.documentElement) return false;
+  n.scrollTo(0, dir === "top" ? 0 : n.scrollHeight);
+  return true;
+}
+"""
+
+
+def scroll_list(page, direction):
+    """Scroll the results list; returns True if a scrollable container moved."""
+    container = first_visible(page, JOB_LIST_CONTAINER_SELECTORS, limit=2)
+    if container:
+        try:
+            container.evaluate(
+                "el => el.scrollTo(0, %s)" % ("0" if direction == "top" else "el.scrollHeight")
+            )
+            return True
+        except Exception:
+            pass
+    try:
+        return bool(page.evaluate(SCROLL_LIST_JS, direction))
+    except Exception:
+        return False
 
 
 def hydrate_cards(page, passes=4):
     """Scroll the results list so occluded cards render, then report the count."""
-    container = first_visible(page, JOB_LIST_CONTAINER_SELECTORS, limit=2)
     last = 0
     for _ in range(passes):
         cards = job_cards(page)
@@ -177,20 +210,11 @@ def hydrate_cards(page, passes=4):
         if count and count == last:
             break
         last = count
-        if container:
-            try:
-                container.evaluate("el => el.scrollTo(0, el.scrollHeight)")
-            except Exception:
-                page.mouse.wheel(0, 1500)
-        else:
+        if not scroll_list(page, "bottom"):
             page.mouse.wheel(0, 1500)
         page.wait_for_timeout(1200)
 
-    if container:
-        try:
-            container.evaluate("el => el.scrollTo(0, 0)")
-        except Exception:
-            pass
+    scroll_list(page, "top")
     page.wait_for_timeout(800)
     cards = job_cards(page)
     return cards.count() if cards else 0
@@ -219,6 +243,16 @@ def applicant_count(page):
                     return int(match.group(1).replace(",", ""))
         except Exception:
             continue
+    # SDUI exposes it as a bare "N applicants" text node in the details header.
+    loc = page.get_by_text(re.compile(r"^\s*[\d,]+\s+applicants?\s*$"))
+    try:
+        for i in range(min(loc.count(), 5)):
+            text = (loc.nth(i).inner_text() or "")
+            match = re.search(r"([\d,]+)\s+applicant", text, re.I)
+            if match:
+                return int(match.group(1).replace(",", ""))
+    except Exception:
+        pass
     return None
 
 
@@ -235,6 +269,7 @@ def already_applied(page):
         '.jobs-s-apply span:has-text("Applied")',
         '.artdeco-inline-feedback:has-text("Applied")',
         'span:has-text("Application submitted")',
+        'text="Application submitted"',
     ]:
         loc = page.locator(sel).first
         try:

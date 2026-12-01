@@ -11,8 +11,10 @@ from resume_profile import profile_for_prompt
 MODAL_SELECTORS = [
     "div.jobs-easy-apply-modal",
     'div[role="dialog"]:has-text("Apply to")',
+    'dialog:has-text("Apply to")',
     ".jobs-easy-apply-content",
     "div[role='dialog']",
+    "dialog",
 ]
 
 SUCCESS_SELECTORS = [
@@ -20,6 +22,8 @@ SUCCESS_SELECTORS = [
     'h3:has-text("Application sent")',
     'h2:has-text("Application sent")',
     ".artdeco-inline-feedback--success",
+    'text="Your application was sent"',
+    'text="Application submitted"',
 ]
 
 ERROR_SELECTORS = [
@@ -71,7 +75,8 @@ COLLECT_FIELDS_JS = """
     }
     if (el.id) {
       const lbl = modal.querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl) return textOf(lbl);
+      const t = lbl ? textOf(lbl) : '';
+      if (t) return t;
     }
     if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
     const fieldset = el.closest('fieldset');
@@ -92,6 +97,24 @@ COLLECT_FIELDS_JS = """
     return r.width > 0 && r.height > 0;
   };
 
+  // A radio's option text: classic LinkedIn puts it in label[for], SDUI leaves
+  // that label empty and renders it as a sibling <p> next to the circle.
+  const optionText = (r) => {
+    if (r.id) {
+      const l = modal.querySelector(`label[for="${CSS.escape(r.id)}"]`);
+      const t = l ? textOf(l) : '';
+      if (t) return t;
+    }
+    let node = r.parentElement;
+    for (let i = 0; i < 3 && node && node !== modal; i++, node = node.parentElement) {
+      const clone = node.cloneNode(true);
+      clone.querySelectorAll('input, label, .visually-hidden').forEach(x => x.remove());
+      const t = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t && t.length <= 120) return dedupe(t);
+    }
+    return '';
+  };
+
   const fields = [];
   let idx = 0;
   const tag = (el) => { el.setAttribute('data-aa-idx', String(idx)); return idx++; };
@@ -105,7 +128,7 @@ COLLECT_FIELDS_JS = """
     const fieldset = radio.closest('fieldset') || modal;
     const radios = Array.from(fieldset.querySelectorAll(`input[type="radio"]`))
       .filter(r => r.name === radio.name);
-    const options = radios.map(r => labelFor(r)).filter(Boolean);
+    const options = radios.map(r => optionText(r) || labelFor(r)).filter(Boolean);
     const legend = fieldset.querySelector('legend');
     fields.push({
       index: tag(fieldset === modal ? radio : fieldset),
@@ -144,9 +167,10 @@ COLLECT_FIELDS_JS = """
   });
 
   modal.querySelectorAll('input').forEach((el) => {
-    if (!visible(el)) return;
     const type = (el.type || 'text').toLowerCase();
     if (type === 'radio' || type === 'hidden' || type === 'file' || type === 'submit') return;
+    // SDUI visually hides native checkbox inputs (the <label> is the box), so
+    // they fail the rect check but are still real, fillable controls.
     if (type === 'checkbox') {
       fields.push({
         index: tag(el),
@@ -158,6 +182,7 @@ COLLECT_FIELDS_JS = """
       });
       return;
     }
+    if (!visible(el)) return;
     const combobox = el.getAttribute('role') === 'combobox'
       || el.getAttribute('aria-autocomplete') === 'list';
     fields.push({
@@ -345,6 +370,40 @@ def coerce_answer(field, answer):
     return match.group(0) if match else "0"
 
 
+# Mirrors optionText() in COLLECT_FIELDS_JS: SDUI radios have an empty
+# label[for] and carry the option text in a sibling element instead.
+RADIO_OPTION_JS = """
+(r) => {
+  const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+  if (r.id) {
+    const l = document.querySelector(`label[for="${CSS.escape(r.id)}"]`);
+    const t = norm(l && l.innerText);
+    if (t) return t;
+  }
+  let n = r.parentElement;
+  for (let i = 0; i < 3 && n; i++, n = n.parentElement) {
+    const c = n.cloneNode(true);
+    c.querySelectorAll('input, label, .visually-hidden').forEach(x => x.remove());
+    const t = norm(c.textContent);
+    if (t && t.length <= 120) return t;
+  }
+  return '';
+}
+"""
+
+
+def _check_radio(radio):
+    try:
+        radio.check(force=True)
+    except Exception:
+        pass
+    try:
+        if not radio.is_checked():
+            radio.evaluate("el => el.click()")
+    except Exception:
+        pass
+
+
 def fill_field(modal, field, answer):
     idx = field["index"]
     kind = field["kind"]
@@ -368,16 +427,12 @@ def fill_field(modal, field, answer):
         count = radios.count()
         for i in range(count):
             radio = radios.nth(i)
-            rid = radio.get_attribute("id")
-            label_text = ""
-            if rid:
-                lbl = modal.locator(f'label[for="{rid}"]')
-                if lbl.count():
-                    label_text = (lbl.first.inner_text() or "").strip()
-            if label_text.lower() == option.lower():
-                radio.check(force=True)
+            label_text = radio.evaluate(RADIO_OPTION_JS) or ""
+            if label_text.strip().lower() == option.lower():
+                _check_radio(radio)
                 return
-        radios.first.check(force=True)
+        if count:
+            _check_radio(radios.first)
         return
 
     if kind == "checkbox":
@@ -512,7 +567,7 @@ def apply_to_current_job(page, gemini, profile, job_context, max_steps=15, store
 
         if signature == last_signature:
             stalls += 1
-            if stalls >= 2:
+            if stalls >= 3:
                 error = has_errors(modal)
                 print(f"  Stuck on the same step (last error: {error}); abandoning this job.")
                 page.screenshot(path=f"easy_apply_stalled_step{step}.png")
@@ -536,6 +591,12 @@ def apply_to_current_job(page, gemini, profile, job_context, max_steps=15, store
                     print(f"  [warn] could not fill {field['label']!r}: {e}")
 
         action = click_step_button(modal)
+        if action is None and not fields:
+            # The dialog shell renders before its form content; don't bail while
+            # it's still just a spinner — retry and let the stall counter decide.
+            print("  Dialog content not loaded yet; waiting.")
+            page.wait_for_timeout(2500)
+            continue
         if action is None:
             print("  No next/review/submit button found.")
             if application_sent(page):
