@@ -23,6 +23,12 @@
                 <button data-tab="logs" class="nav-btn w-full text-left px-4 py-3 rounded hover:bg-slate-700">Logs</button>
                 <button data-tab="guide" class="nav-btn w-full text-left px-4 py-3 rounded hover:bg-slate-700">Guide</button>
             </nav>
+            <div class="p-4 border-t border-slate-700">
+                <button id="btn-update" class="w-full bg-slate-700 text-white text-sm px-4 py-2 rounded hover:bg-slate-600">
+                    Update app
+                </button>
+                <p id="update-note" class="text-xs text-amber-400 mt-2 hidden"></p>
+            </div>
         </aside>
         <main class="flex-1 p-8 overflow-auto">
             <section id="dashboard" class="tab-panel">
@@ -51,6 +57,11 @@
                 <div id="error-banner" class="mt-6 hidden bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
                     <strong class="font-bold">Error!</strong>
                     <span id="error-text" class="ml-2">The last task failed. Check the Logs tab for details.</span>
+                </div>
+                <div id="restart-banner" class="mt-6 hidden bg-amber-100 border border-amber-400 text-amber-800 px-4 py-3 rounded">
+                    Update complete.
+                    <button id="btn-restart" class="ml-2 underline font-semibold hover:text-amber-900">Restart now</button>
+                    to use the new version.
                 </div>
             </section>
 

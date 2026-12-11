@@ -12,6 +12,11 @@
     const ollamaLogView = document.getElementById('ollama-log-view');
     const errorBanner = document.getElementById('error-banner');
     const errorText = document.getElementById('error-text');
+    const btnUpdate = document.getElementById('btn-update');
+    const updateNote = document.getElementById('update-note');
+    const restartBanner = document.getElementById('restart-banner');
+    const btnRestart = document.getElementById('btn-restart');
+    let lastTask = null;
     const editors = {
         config: document.getElementById('config-editor'),
         env: document.getElementById('env-editor'),
@@ -134,6 +139,43 @@
         }
     }
 
+    async function checkForUpdates() {
+        try {
+            const data = await getJSON('/api/update/check');
+            if (!data.git) {
+                updateNote.textContent = 'Not a git checkout; updates unavailable.';
+                updateNote.classList.remove('hidden');
+                return;
+            }
+            if (data.behind > 0) {
+                updateNote.textContent = `${data.behind} update(s) available`;
+                updateNote.classList.remove('hidden');
+            } else {
+                updateNote.classList.add('hidden');
+            }
+        } catch (e) {
+            updateNote.classList.add('hidden');
+        }
+    }
+
+    async function startUpdate() {
+        const data = await postJSON('/api/update', {});
+        if (!data.started) {
+            alert('Another task is already running.');
+            return;
+        }
+        showTab('logs');
+    }
+
+    async function restartApp() {
+        try {
+            await postJSON('/api/restart', {});
+        } catch (e) {
+            // The server exits as part of the restart; a dropped request is expected.
+        }
+        restartBanner.querySelector('button').textContent = 'Restarting...';
+    }
+
     async function checkLoginStatus() {
         const data = await getJSON('/api/login/status');
         btnSearch.disabled = !data.logged_in;
@@ -164,6 +206,7 @@
     async function pollStatus() {
         const data = await getJSON('/api/status');
         if (data.running) {
+            lastTask = data.task;
             statusCard.classList.remove('hidden');
             statusText.textContent = `Running: ${data.task}`;
             spinner.classList.remove('hidden');
@@ -174,10 +217,15 @@
             spinner.classList.add('hidden');
             if (data.error) {
                 errorBanner.classList.remove('hidden');
-                errorText.textContent = `Task "${data.task || 'last run'}" failed. Check the Logs tab for details.`;
+                errorText.textContent = `Task "${lastTask || 'last run'}" failed. Check the Logs tab for details.`;
             } else {
                 errorBanner.classList.add('hidden');
             }
+            if (!data.error && lastTask === 'update' && data.returncode === 0) {
+                restartBanner.classList.remove('hidden');
+                checkForUpdates();
+            }
+            lastTask = null;
         }
         updateLogView(data.logs);
         await checkLoginStatus();
@@ -187,6 +235,8 @@
     btnLoginDone.addEventListener('click', confirmLogin);
     btnSearch.addEventListener('click', startSearch);
     btnOllamaLogs.addEventListener('click', loadOllamaLogs);
+    btnUpdate.addEventListener('click', startUpdate);
+    btnRestart.addEventListener('click', restartApp);
     document.getElementById('btn-save-config').addEventListener('click', saveConfig);
     document.getElementById('btn-save-env').addEventListener('click', saveEnv);
     document.getElementById('btn-save-resume').addEventListener('click', saveResume);
@@ -197,5 +247,6 @@
     loadResume();
     loadQA();
     checkLoginStatus();
+    checkForUpdates();
     setInterval(pollStatus, 1500);
 })();

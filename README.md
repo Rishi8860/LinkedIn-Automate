@@ -18,12 +18,32 @@ A desktop Windows application that automates LinkedIn job searches and Easy Appl
 
 ## Install
 
-1. Clone or extract this folder.
-2. Open PowerShell in the project folder and run:
+### Option A — download a release (no Python needed)
+
+Grab `LinkedInApply-portable.zip` from the latest
+[GitHub Release](../../releases/latest), extract it, and run
+`LinkedInApply.exe`. On first run it seeds `config.json`, `.env`, and
+`resume_profile.json` from the bundled examples. If the Playwright browser is
+missing, run `download_browsers.exe install chromium` once.
+
+Every push to `main` builds a fresh release automatically.
+
+### Option B — clone (enables in-app updates)
+
+1. Clone this repo (cloning is required for the in-app **Update app** button to work):
+
+```powershell
+git clone <repo-url>
+cd LinkedinApply
+```
+
+2. Double-click `setup.bat`, or open PowerShell in the project folder and run:
 
 ```powershell
 .\install.ps1
 ```
+
+3. Run `run.bat` or the **LinkedIn Apply** desktop shortcut.
 
 This will:
 
@@ -35,14 +55,6 @@ This will:
   - `config.example.json` → `config.json`
   - `resume_profile.example.json` → `resume_profile.json`
 - Add a **LinkedIn Apply** shortcut to your desktop.
-
-3. Run the app:
-
-```powershell
-.\run.bat
-```
-
-Or double-click the **LinkedIn Apply** shortcut on your desktop.
 
 ## First-time setup
 
@@ -85,6 +97,19 @@ Or double-click the **LinkedIn Apply** shortcut on your desktop.
 - **QA Cache** – view and edit saved question/answer pairs.
 - **Logs** – see real-time output and Ollama container logs.
 - **Guide** – quick step-by-step instructions inside the app.
+
+## Updating
+
+If the app was installed via `git clone`, click **Update app** in the sidebar.
+The app shows how many updates are available, pulls the latest code, reinstalls
+dependencies when `requirements.txt` changes, and refreshes the Playwright
+browser. When it finishes, click **Restart now** to use the new version.
+
+Your personal files (`.env`, `config.json`, `resume_profile.json`,
+`qa_cache.json`, `linkedin_state.json`) are git-ignored, so updates never touch
+them. If the folder was installed from a zip or the portable exe instead of a clone,
+the button reports that updates are unavailable — just download the latest
+release again.
 
 ## Using a local LLM
 

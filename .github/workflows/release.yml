@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyinstaller==6.11.1
+
+      - name: Build executables
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --name LinkedInApply --onedir --console `
+            --collect-all pywebview `
+            --add-data "templates;templates" --add-data "static;static" `
+            --add-data ".env.example;." --add-data "config.example.json;." `
+            --add-data "resume_profile.example.json;." `
+            main.py
+          python -m PyInstaller --noconfirm --clean --name linkedin_login --onedir --console --collect-all playwright linkedin_login.py
+          python -m PyInstaller --noconfirm --clean --name linkedin_search --onedir --console --collect-all playwright linkedin_search.py
+          python -m PyInstaller --noconfirm --clean --name download_browsers --onedir --console --collect-all playwright download_browsers.py
+
+      - name: Merge into one portable folder
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/LinkedInApply | Out-Null
+          Copy-Item -Recurse dist/LinkedInApply/* out/LinkedInApply/
+          foreach ($exe in "linkedin_login", "linkedin_search", "download_browsers") {
+            Copy-Item "dist/$exe/$exe.exe" out/LinkedInApply/
+            Copy-Item -Recurse -Force "dist/$exe/_internal/*" out/LinkedInApply/_internal/
+          }
+
+      - name: Zip artifacts
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/LinkedInApply -DestinationPath LinkedInApply-portable.zip -Force
+          git archive --format=zip --output LinkedInApply-source.zip HEAD
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: LinkedIn Apply v0.1.${{ github.run_number }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            LinkedInApply-portable.zip
+            LinkedInApply-source.zip

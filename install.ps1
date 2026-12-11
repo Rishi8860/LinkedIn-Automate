@@ -31,20 +31,31 @@ Set-Location $InstallPath
 
 # --- Create virtual environment ---------------------------------------------
 $venvPath = Join-Path $InstallPath "venv"
-if (-not (Test-Path $venvPath)) {
+$pythonVenv = Join-Path $venvPath "Scripts\python.exe"
+
+# A venv copied from another machine exists but is broken: its launchers point
+# at the old interpreter path. Verify it runs, not just that the folder exists.
+$venvOk = $false
+if (Test-Path $pythonVenv) {
+    & $pythonVenv --version *> $null
+    $venvOk = ($LASTEXITCODE -eq 0)
+}
+
+if (-not $venvOk) {
+    if (Test-Path $venvPath) {
+        Write-Host "Existing venv is broken (stale interpreter paths); recreating..." -ForegroundColor Yellow
+        Remove-Item -Recurse -Force $venvPath
+    }
     Write-Host "Creating virtual environment..." -ForegroundColor Cyan
     python -m venv venv
 } else {
     Write-Host "Virtual environment already exists." -ForegroundColor Cyan
 }
 
-$pip = Join-Path $venvPath "Scripts\pip.exe"
-$pythonVenv = Join-Path $venvPath "Scripts\python.exe"
-
 # --- Install Python dependencies --------------------------------------------
 Write-Host "Installing Python dependencies..." -ForegroundColor Cyan
-& $pip install --upgrade pip setuptools wheel
-& $pip install -r (Join-Path $InstallPath "requirements.txt")
+& $pythonVenv -m pip install --upgrade pip setuptools wheel
+& $pythonVenv -m pip install -r (Join-Path $InstallPath "requirements.txt")
 
 # --- Install Playwright Chromium browser -------------------------------------
 Write-Host "Installing Playwright Chromium browser..." -ForegroundColor Cyan
@@ -99,6 +110,10 @@ $Shortcut.Save()
 
 Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host "A 'LinkedIn Apply' shortcut was added to your Desktop." -ForegroundColor Green
+if (-not (Test-Path (Join-Path $InstallPath ".git"))) {
+    Write-Host "Note: this folder is not a git checkout, so the in-app 'Update app' button will not work." -ForegroundColor Yellow
+    Write-Host "Install via 'git clone <repo-url>' to enable one-click updates." -ForegroundColor Yellow
+}
 if (-not (Test-Path $envFile)) {
     Write-Host "Remember to add your GEMINI_API_KEY to .env before running." -ForegroundColor Yellow
 }

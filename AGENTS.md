@@ -35,6 +35,12 @@ Step 2 runs automatically as part of step 3 if `resume_profile.json` is missing.
 
 | File | Purpose |
 | --- | --- |
+| `main.py` | Desktop entry: runs Flask + pywebview window |
+| `app.py` | Flask backend for the dashboard (config editors, task runner, update/restart endpoints) |
+| `templates/`, `static/` | Dashboard UI (index.html, app.js, style.css) |
+| `install.ps1` | Windows installer (venv check+recreate, deps, Chromium, shortcut) |
+| `setup.bat` | Double-click wrapper for install.ps1 |
+| `updater.py` | Self-update: git pull + reinstall deps if requirements.txt changed |
 | `config.json` | Role, applicant cap, resume path, max applications, model |
 | `linkedin_login.py` | Headed login, saves `linkedin_state.json` |
 | `resume_profile.py` | Resume -> `resume_profile.json` via Gemini (cached) |
@@ -44,26 +50,48 @@ Step 2 runs automatically as part of step 3 if `resume_profile.json` is missing.
 | `gemini_client.py` | Gemini API wrapper |
 | `dump_page.py` | Debug tool: dumps HTML + probes selectors when scraping breaks |
 
-## IMPORTANT: use `/jobs/search/`, never the search bar
+## IMPORTANT: LinkedIn now serves SDUI `/jobs/search-results/` only
 
-LinkedIn has two job-results pages:
+`/jobs/search/` redirects to `/jobs/search-results/` (server-driven UI) for all
+accounts, so the scripts navigate there directly. The DOM is different from the
+old classic page:
 
-- `/jobs/search/` — **classic DOM.** Cards are `li[data-occludable-job-id]`
-  (25 per page), titles at `a.job-card-list__title--link`,
-  `button.jobs-apply-button` present. This is what the scripts use.
-- `/jobs/search-results/` — **server-driven UI.** Cards are `div[role="button"]`
-  with hashed `componentkey` attributes, no job id, no anchor. Nothing scrapeable.
+- Cards are `div[role="button"]` divs (no job id, hashed classes). They are
+  found via `button[aria-label^="Dismiss "][aria-label$=" job"]` inside —
+  25 per page.
+- The details panel title is `a[href*="/jobs/view/"]`, company is
+  `a[href*="/company/"]`, and the applicant count is a bare "N applicants"
+  text node.
+- The Easy Apply button is a real `<button aria-label="Easy Apply to this job">`;
+  match `^Easy Apply` to avoid the "Filter by Easy Apply" chip.
+- The apply modal is a native `<dialog>` element (no `role="dialog"`).
+- SDUI radio groups: `fieldset[role=radiogroup]` with an EMPTY `label[for]`;
+  the question is the radio's `aria-label`, the option text is a sibling `<p>`.
+- Checkboxes are visually-hidden native inputs — collect them without a
+  visibility check.
+- Success shows "Your application was sent to <Company>" text, not an artdeco
+  success banner.
 
-Typing into the global search bar routes to the SDUI page, which is why an
-earlier version reported `0 job card(s)`. `open_jobs_search()` therefore builds a
-`/jobs/search/` URL directly and re-navigates if LinkedIn redirects.
+The scroll container's classes are hashed, so `SCROLL_LIST_JS` finds the
+scrollable ancestor of the first card at runtime. Classic `<li>` selectors are
+kept as fallbacks for accounts still on the old page.
 
-Cards are **occluded**: only ~7 of 25 are hydrated at a time. `hydrate_cards()`
-scrolls the list container to force rendering, and each card is scrolled into
-view again before clicking.
+Cards are still lazily rendered; `hydrate_cards()` scrolls the list container
+to force rendering, and each card is scrolled into view again before clicking.
 
 When selectors break, run `dump_page.py` — it writes `debug_page.html` and prints
 counts for every candidate selector plus the repeated list shapes on the page.
+
+## Update & install notes
+
+- The dashboard's **Update app** button calls `/api/update` → `updater.py`
+  (git pull, dep reinstall, Chromium refresh) via the shared `Runner`, so its
+  output streams to the Logs tab. `/api/restart` relaunches `run.bat` and exits.
+- Updates only work when installed via `git clone`; user data files are already
+  in `.gitignore` so pulls never conflict.
+- `install.ps1` now verifies the venv actually runs (`venv\Scripts\python.exe
+  --version`) instead of just checking the folder exists — a venv copied from
+  another machine is deleted and recreated.
 
 ## Behaviour notes
 
