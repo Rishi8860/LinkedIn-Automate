@@ -38,8 +38,10 @@ Step 2 runs automatically as part of step 3 if `resume_profile.json` is missing.
 | `main.py` | Desktop entry: runs Flask + pywebview window |
 | `app.py` | Flask backend for the dashboard (config editors, task runner, update/restart endpoints) |
 | `templates/`, `static/` | Dashboard UI (index.html, app.js, style.css) |
-| `install.ps1` | Windows installer (venv check+recreate, deps, Chromium, shortcut) |
+| `install.ps1` | Windows installer (venv check+recreate, deps, Chromium, shortcut); launches the setup wizard at the end |
 | `setup.bat` | Double-click wrapper for install.ps1 |
+| `setup_wizard.py` / `setup_app.py` | First-run wizard (pywebview + Flask): verify Gemini key -> upload resume -> build `resume_profile.json` -> edit config -> install |
+| `templates/setup.html` | Wizard UI |
 | `updater.py` | Self-update: git pull + reinstall deps if requirements.txt changed |
 | `config.json` | Role, applicant cap, resume path, max applications, model |
 | `linkedin_login.py` | Headed login, saves `linkedin_state.json` |

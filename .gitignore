@@ -1,4 +1,5 @@
 venv/
+venv.bak/
 __pycache__/
 browser_data/
 .env
@@ -6,8 +7,14 @@ config.json
 linkedin_state.json
 resume_profile.json
 qa_cache.json
+login_done.flag
+resumes/
 *.png
 *.html
-!templates/index.html
+!templates/*.html
 dist*
-config.json
+build/
+*.spec
+debug_*.json
+debug_modal/
+run_log*.txt

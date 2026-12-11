@@ -117,3 +117,10 @@ if (-not (Test-Path (Join-Path $InstallPath ".git"))) {
 if (-not (Test-Path $envFile)) {
     Write-Host "Remember to add your GEMINI_API_KEY to .env before running." -ForegroundColor Yellow
 }
+
+# --- Launch the setup wizard --------------------------------------------------
+$wizard = Join-Path $InstallPath "setup_wizard.py"
+if (Test-Path $wizard) {
+    Write-Host "Launching the setup wizard..." -ForegroundColor Cyan
+    & $pythonVenv $wizard
+}

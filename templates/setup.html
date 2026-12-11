@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LinkedIn Apply - Setup</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 text-gray-900 font-sans">
+    <div class="max-w-2xl mx-auto py-10 px-6">
+        <h1 class="text-2xl font-bold">LinkedIn Apply Setup</h1>
+
+        <!-- step indicator -->
+        <ol id="steps" class="flex gap-2 mt-6 mb-8 text-xs font-medium"></ol>
+
+        <!-- Step 1: Welcome -->
+        <section data-step="0">
+            <div class="bg-white p-6 rounded-xl shadow">
+                <h2 class="text-lg font-semibold mb-3">Welcome</h2>
+                <p class="text-sm text-gray-600 mb-3">This wizard gets you running in four steps:</p>
+                <ol class="list-decimal pl-5 space-y-2 text-sm text-gray-700">
+                    <li>Paste your <strong>Gemini API key</strong> — we verify it works.</li>
+                    <li>Upload your <strong>resume</strong> — we build your profile JSON.</li>
+                    <li>Review the <strong>search config</strong>.</li>
+                    <li><strong>Install</strong> — shortcut, browser download, done.</li>
+                </ol>
+                <p class="text-xs text-gray-500 mt-4">Get a key at <a class="text-blue-600 underline" target="_blank" href="https://aistudio.google.com/app/apikey">Google AI Studio</a>.</p>
+            </div>
+        </section>
+
+        <!-- Step 2: API key -->
+        <section data-step="1" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow">
+                <h2 class="text-lg font-semibold mb-3">Gemini API key</h2>
+                <input id="api-key" type="password" placeholder="Paste your Gemini API key"
+                    class="w-full border rounded-lg px-3 py-2 text-sm font-mono mb-3">
+                <button id="btn-verify" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">Verify key</button>
+                <p id="key-status" class="text-sm mt-3"></p>
+            </div>
+        </section>
+
+        <!-- Step 3: Resume -->
+        <section data-step="2" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow">
+                <h2 class="text-lg font-semibold mb-3">Resume</h2>
+                <p class="text-sm text-gray-600 mb-3">Upload your resume (PDF or TXT). We'll extract your profile with Gemini.</p>
+                <input id="resume-file" type="file" accept=".pdf,.txt,.md" class="text-sm mb-3">
+                <button id="btn-upload" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 text-sm">Upload &amp; extract</button>
+                <p id="resume-status" class="text-sm mt-3"></p>
+                <div id="resume-summary" class="hidden mt-4 border rounded-lg p-4 text-sm bg-gray-50"></div>
+            </div>
+        </section>
+
+        <!-- Step 4: Config -->
+        <section data-step="3" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow">
+                <h2 class="text-lg font-semibold mb-3">Search config</h2>
+                <p class="text-sm text-gray-600 mb-4">Adjust your job search. You can change these later in the app's Config tab.</p>
+                <div id="config-form" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+            </div>
+        </section>
+
+        <!-- Step 5: Install -->
+        <section data-step="4" class="hidden">
+            <div class="bg-white p-6 rounded-xl shadow">
+                <h2 class="text-lg font-semibold mb-3">Install</h2>
+                <pre id="install-log" class="w-full h-48 p-3 bg-slate-900 text-green-400 text-xs font-mono rounded-lg overflow-auto mb-4">Installing...</pre>
+                <button id="btn-launch" class="hidden bg-green-600 text-white px-5 py-2 rounded hover:bg-green-700">Launch LinkedIn Apply</button>
+            </div>
+        </section>
+
+        <div class="flex justify-between mt-6">
+            <button id="btn-back" class="px-4 py-2 rounded border text-sm disabled:opacity-40">Back</button>
+            <button id="btn-next" class="px-4 py-2 rounded bg-slate-900 text-white text-sm disabled:opacity-40">Next</button>
+        </div>
+    </div>
+
+<script>
+(function () {
+    const STEP_NAMES = ["Welcome", "API key", "Resume", "Config", "Install"];
+    let step = 0;
+    let keyVerified = false;
+    let resumeVerified = false;
+    let config = {};
+    let installStarted = false;
+
+    const $ = (id) => document.getElementById(id);
+    const sections = [...document.querySelectorAll("section[data-step]")];
+
+    const postJSON = async (url, data) => {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+        });
+        return res.json();
+    };
+
+    function renderSteps() {
+        $("steps").innerHTML = STEP_NAMES.map((n, i) =>
+            `<li class="px-3 py-1 rounded-full ${i === step ? "bg-slate-900 text-white" : i < step ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-500"}">${n}</li>`
+        ).join("");
+        sections.forEach(s => s.classList.toggle("hidden", +s.dataset.step !== step));
+        $("btn-back").disabled = step === 0;
+        const next = $("btn-next");
+        next.textContent = step === STEP_NAMES.length - 1 ? "Done" : "Next";
+        next.disabled =
+            (step === 1 && !keyVerified) ||
+            (step === 2 && !resumeVerified) ||
+            (step === 4);
+    }
+
+    function setStatus(el, msg, ok) {
+        el.textContent = msg;
+        el.className = "text-sm mt-3 " + (ok === true ? "text-emerald-700" : ok === false ? "text-red-600" : "text-gray-600");
+    }
+
+    $("btn-verify").addEventListener("click", async () => {
+        const key = $("api-key").value.trim();
+        const st = $("key-status");
+        if (!key) { setStatus(st, "Paste a key first.", false); return; }
+        setStatus(st, "Verifying with Gemini...", null);
+        $("btn-verify").disabled = true;
+        const data = await postJSON("/api/setup/verify_key", { key });
+        $("btn-verify").disabled = false;
+        if (data.ok) {
+            keyVerified = true;
+            setStatus(st, `Key verified (model: ${data.model}).`, true);
+        } else {
+            keyVerified = false;
+            setStatus(st, "Key rejected: " + data.error, false);
+        }
+        renderSteps();
+    });
+
+    $("btn-upload").addEventListener("click", async () => {
+        const file = $("resume-file").files[0];
+        const st = $("resume-status");
+        if (!file) { setStatus(st, "Choose a file first.", false); return; }
+        setStatus(st, "Extracting profile with Gemini... (this can take ~20s)", null);
+        $("btn-upload").disabled = true;
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/setup/resume", { method: "POST", body: fd });
+        const data = await res.json();
+        $("btn-upload").disabled = false;
+        if (!data.ok) {
+            resumeVerified = false;
+            setStatus(st, "Extraction failed: " + data.error, false);
+            renderSteps();
+            return;
+        }
+        resumeVerified = true;
+        const s = data.summary;
+        setStatus(st,
+            data.verified
+                ? "Profile built and verified."
+                : "Profile built, but missing: " + data.missing.join(", ") + " — you can fill it in the app later.",
+            data.verified);
+        $("resume-summary").classList.remove("hidden");
+        $("resume-summary").innerHTML =
+            `<p><strong>${s.full_name || "?"}</strong> — ${s.current_title || ""}</p>` +
+            `<p class="text-gray-600">${s.email || ""} · ${s.total_years_experience ?? "?"} yrs experience</p>` +
+            `<div class="flex flex-wrap gap-1 mt-2">${(s.skills || []).map(k =>
+                `<span class="bg-blue-100 text-blue-800 text-xs px-2 py-0.5 rounded-full">${k}</span>`).join("")}</div>`;
+        renderSteps();
+    });
+
+    async function loadConfig() {
+        config = await (await fetch("/api/setup/config")).json();
+        const form = $("config-form");
+        form.innerHTML = "";
+        const labels = {
+            role: "Job role", location: "Location", applicants: "Max applicants",
+            max_applications: "Max applications per run", resume_path: "Resume path",
+            gemini_model: "Gemini model", headless: "Headless browser",
+            past_24_hours: "Last 24 hours only", keywords_mode: "Keywords mode",
+        };
+        for (const [k, v] of Object.entries(config)) {
+            const label = labels[k] || k;
+            const wrap = document.createElement("div");
+            if (typeof v === "boolean") {
+                wrap.innerHTML = `<label class="flex items-center gap-2 text-sm">
+                    <input type="checkbox" data-key="${k}" ${v ? "checked" : ""} class="rounded">${label}</label>`;
+            } else {
+                wrap.innerHTML = `<label class="block text-xs font-medium text-gray-600 mb-1">${label}</label>
+                    <input data-key="${k}" type="${typeof v === "number" ? "number" : "text"}"
+                    value="${String(v ?? "").replace(/"/g, "&quot;")}"
+                    class="w-full border rounded-lg px-3 py-2 text-sm">`;
+            }
+            form.appendChild(wrap);
+        }
+    }
+
+    function saveConfig() {
+        document.querySelectorAll("#config-form [data-key]").forEach(el => {
+            const k = el.dataset.key;
+            if (el.type === "checkbox") config[k] = el.checked;
+            else if (el.type === "number") config[k] = Number(el.value);
+            else config[k] = el.value;
+        });
+        return postJSON("/api/setup/config", config);
+    }
+
+    async function runInstall() {
+        if (installStarted) return;
+        installStarted = true;
+        await saveConfig();
+        await postJSON("/api/setup/finish", {});
+        const log = $("install-log");
+        const timer = setInterval(async () => {
+            const st = await (await fetch("/api/setup/status")).json();
+            log.textContent = st.logs.join("\n") || "Working...";
+            log.scrollTop = log.scrollHeight;
+            if (!st.running) {
+                clearInterval(timer);
+                if (st.ok) {
+                    log.textContent += "\n\nAll done!";
+                    $("btn-launch").classList.remove("hidden");
+                } else {
+                    log.textContent += "\n\nFinished with errors — see above.";
+                }
+            }
+        }, 1000);
+    }
+
+    $("btn-next").addEventListener("click", async () => {
+        if (step === 2) { step = 3; await loadConfig(); renderSteps(); return; }
+        if (step === 3) { await saveConfig(); step = 4; renderSteps(); runInstall(); return; }
+        if (step === 4) return;
+        step = Math.min(step + 1, STEP_NAMES.length - 1);
+        renderSteps();
+    });
+
+    $("btn-back").addEventListener("click", () => {
+        step = Math.max(step - 1, 0);
+        renderSteps();
+    });
+
+    $("btn-launch").addEventListener("click", async () => {
+        try { await postJSON("/api/setup/launch", {}); } catch (e) {}
+        $("btn-launch").textContent = "Launching...";
+    });
+
+    renderSteps();
+})();
+</script>
+</body>
+</html>

@@ -36,13 +36,20 @@ jobs:
           python -m PyInstaller --noconfirm --clean --name linkedin_login --onedir --console --collect-all playwright linkedin_login.py
           python -m PyInstaller --noconfirm --clean --name linkedin_search --onedir --console --collect-all playwright linkedin_search.py
           python -m PyInstaller --noconfirm --clean --name download_browsers --onedir --console --collect-all playwright download_browsers.py
+          python -m PyInstaller --noconfirm --clean --name LinkedInApply-Setup --onedir --console `
+            --collect-all pywebview `
+            --hidden-import resume_profile --hidden-import gemini_client --hidden-import pypdf `
+            --add-data "templates;templates" `
+            --add-data ".env.example;." --add-data "config.example.json;." `
+            --add-data "resume_profile.example.json;." `
+            setup_wizard.py
 
       - name: Merge into one portable folder
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out/LinkedInApply | Out-Null
           Copy-Item -Recurse dist/LinkedInApply/* out/LinkedInApply/
-          foreach ($exe in "linkedin_login", "linkedin_search", "download_browsers") {
+          foreach ($exe in "linkedin_login", "linkedin_search", "download_browsers", "LinkedInApply-Setup") {
             Copy-Item "dist/$exe/$exe.exe" out/LinkedInApply/
             Copy-Item -Recurse -Force "dist/$exe/_internal/*" out/LinkedInApply/_internal/
           }

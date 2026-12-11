@@ -22,9 +22,15 @@ A desktop Windows application that automates LinkedIn job searches and Easy Appl
 
 Grab `LinkedInApply-portable.zip` from the latest
 [GitHub Release](../../releases/latest), extract it, and run
-`LinkedInApply.exe`. On first run it seeds `config.json`, `.env`, and
-`resume_profile.json` from the bundled examples. If the Playwright browser is
-missing, run `download_browsers.exe install chromium` once.
+`LinkedInApply-Setup.exe`. The setup wizard walks you through:
+
+1. **Gemini API key** — pasted and verified against the API.
+2. **Resume upload** — PDF/TXT is parsed into `resume_profile.json` and shown for review.
+3. **Search config** — role, location, caps; editable later in the app.
+4. **Install** — writes `.env`, creates a desktop shortcut, and downloads the
+   Playwright browser if missing.
+
+Then click **Launch LinkedIn Apply**.
 
 Every push to `main` builds a fresh release automatically.
 
@@ -43,7 +49,9 @@ cd LinkedinApply
 .\install.ps1
 ```
 
-3. Run `run.bat` or the **LinkedIn Apply** desktop shortcut.
+3. The installer launches the **setup wizard** automatically (API key → resume →
+   config → install). Afterwards, run `run.bat` or the **LinkedIn Apply**
+   desktop shortcut.
 
 This will:
 
