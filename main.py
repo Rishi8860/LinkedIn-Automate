@@ -1,19 +1,21 @@
 """Launch the LinkedIn Apply desktop dashboard in a pywebview window."""
 
-import threading
-
-import webview
-from app import app
+import sys
 
 PORT = 5000
 
 
-def run_flask():
-    app.run(host="127.0.0.1", port=PORT, debug=False, use_reloader=False)
-
-
 def main():
-    t = threading.Thread(target=run_flask, daemon=True)
+    import threading
+
+    import webview
+    from app import app
+
+    t = threading.Thread(
+        target=app.run,
+        kwargs={"host": "127.0.0.1", "port": PORT, "debug": False, "use_reloader": False},
+        daemon=True,
+    )
     t.start()
     webview.create_window(
         "LinkedIn Apply",
@@ -26,4 +28,21 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        import traceback
+        from pathlib import Path
+
+        base = (
+            Path(sys.executable).resolve().parent
+            if getattr(sys, "frozen", False)
+            else Path(__file__).resolve().parent
+        )
+        log = base / "crash.log"
+        log.write_text(traceback.format_exc())
+        traceback.print_exc()
+        print(f"\nCrash log written to: {log}")
+        if sys.stdin and sys.stdin.isatty():
+            input("Press Enter to close...")
+        sys.exit(1)

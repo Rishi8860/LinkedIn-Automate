@@ -18,3 +18,4 @@ build/
 debug_*.json
 debug_modal/
 run_log*.txt
+crash.log
