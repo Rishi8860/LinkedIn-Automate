@@ -28,7 +28,8 @@ jobs:
         shell: pwsh
         run: |
           python -m PyInstaller --noconfirm --clean --name LinkedInApply --onedir --console `
-            --collect-all pywebview `
+            --collect-all webview --collect-all pythonnet --collect-all clr_loader `
+            --hidden-import bottle --hidden-import proxy_tools `
             --add-data "templates;templates" --add-data "static;static" `
             --add-data ".env.example;." --add-data "config.example.json;." `
             --add-data "resume_profile.example.json;." `
@@ -37,7 +38,8 @@ jobs:
           python -m PyInstaller --noconfirm --clean --name linkedin_search --onedir --console --collect-all playwright linkedin_search.py
           python -m PyInstaller --noconfirm --clean --name download_browsers --onedir --console --collect-all playwright download_browsers.py
           python -m PyInstaller --noconfirm --clean --name LinkedInApply-Setup --onedir --console `
-            --collect-all pywebview `
+            --collect-all webview --collect-all pythonnet --collect-all clr_loader `
+            --hidden-import bottle --hidden-import proxy_tools `
             --hidden-import resume_profile --hidden-import gemini_client --hidden-import pypdf `
             --add-data "templates;templates" `
             --add-data ".env.example;." --add-data "config.example.json;." `
